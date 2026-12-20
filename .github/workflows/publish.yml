@@ -1,0 +1,38 @@
+name: publish
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build-and-publish:
+    if: ${{ vars.ARTIFACTORY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Подготовить приложение
+        run: |
+          mkdir myapp
+          printf "print('hello from CI')\n" > myapp/main.py
+          printf '%s\n' "$GITHUB_RUN_NUMBER" > myapp/VERSION
+
+      - name: Упаковать артефакт
+        run: tar -czf "myapp-$GITHUB_RUN_NUMBER.tar.gz" -C myapp .
+
+      - name: Опубликовать в Artifactory
+        env:
+          ART_URL: ${{ secrets.ART_URL }}
+          ART_USER: ${{ secrets.ART_USER }}
+          ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
+        run: |
+          : "${ART_URL:?Задайте ART_URL}" "${ART_USER:?Задайте ART_USER}" "${ART_PASSWORD:?Задайте ART_PASSWORD}"
+          archive="myapp-$GITHUB_RUN_NUMBER.tar.gz"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -u "$ART_USER:$ART_PASSWORD" -T "$archive" \
+            "${ART_URL%/}/myapp-local/myapp/$GITHUB_RUN_NUMBER/$archive")
+          if [[ "$code" != 201 ]]; then
+            printf 'Публикация не удалась: HTTP %s\n' "$code" >&2
+            exit 1
+          fi
+          printf 'Опубликовано, HTTP %s\n' "$code"
